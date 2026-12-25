@@ -11,6 +11,7 @@ from aiogram.types import (BufferedInputFile, CallbackQuery, KeyboardButton,
                            WebAppInfo)
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from dotenv import load_dotenv
+from aiogram.types import FSInputFile
 from web import start_web
 
 load_dotenv()
@@ -112,6 +113,8 @@ async def panel(m: Message):
         kb = InlineKeyboardBuilder()
         kb.button(text="🌐 Web panel", web_app=WebAppInfo(url=WEB_URL))
         await m.answer("Web panel:", reply_markup=kb.as_markup())
+    else:
+        await m.answer("Web panel o‘chiq: Railway'da domen yarating va Redeploy qiling.")
 
 @admin.callback_query(F.data == "a:stats")
 async def stats(c: CallbackQuery):
@@ -185,9 +188,12 @@ user.callback_query.middleware(banned_guard)
 @user.message(CommandStart())
 async def start(m: Message, state: FSMContext):
     await state.clear()
-    await m.answer("Salom! Menga matn yuboring, ovozga aylantirib beraman. "
-                   "Ovoz va kayfiyatni pastdagi tugmalardan tanlang.",
-                   reply_markup=main_kb(m.from_user.id))
+    await m.answer_photo(
+        FSInputFile("welcome.png"), parse_mode="HTML",
+        caption="👋 <b>Salom! UzVoice'ga xush kelibsiz.</b>\n\n"
+                "✍️ Matn yozing — 🎧 ovoz qilib beraman.\n"
+                "🎙 Ovoz va 🎭 kayfiyatni pastdan tanlang.",
+        reply_markup=main_kb(m.from_user.id))
 
 @user.message(Command("cancel"))
 async def cancel(m: Message, state: FSMContext):
@@ -229,8 +235,14 @@ async def me(m: Message):
 @user.message(F.text == B_PRO)
 async def buy(m: Message, state: FSMContext):
     await state.set_state(Flow.receipt)
-    await m.answer(f"Pro (30 kun): {PRICE}\nKuniga {PRO[0]} belgi, bitta matn {PRO[1]} belgigacha.\n{CARD}\n\n"
-                   "To‘lovdan so‘ng chek rasmi yoki faylini yuboring. /cancel")
+    await m.answer_photo(
+        FSInputFile("pro.png"), parse_mode="HTML",
+        caption=f"⭐ <b>UzVoice Pro — 30 kun</b>\n\n"
+                f"💰 Narxi: <b>{PRICE}</b>\n"
+                f"📝 Kuniga {PRO[0]} belgi\n"
+                f"📄 Bitta matn {PRO[1]} belgigacha\n\n"
+                f"💳 {CARD}\n\n"
+                "🧾 To‘lovdan so‘ng chek rasmini yuboring. /cancel")
 
 @user.message(Flow.receipt, F.photo | F.document)
 async def receipt(m: Message, state: FSMContext, bot: Bot):
@@ -244,7 +256,8 @@ async def receipt(m: Message, state: FSMContext, bot: Bot):
     except sqlite3.IntegrityError:
         return await m.answer("Bu chek avval yuborilgan.")
     await state.clear()
-    await m.answer("Chek qabul qilindi. Admin tasdiqlashini kuting.")
+    await m.answer_sticker(FSInputFile("rahmat.webp"))
+    await m.answer("✅ Chek qabul qilindi. Admin tasdiqlashini kuting.")
     try:
         await send_receipt(bot, cur.lastrowid)
     except Exception:
@@ -268,7 +281,8 @@ async def tts(m: Message):
         audio = await synthesize(m.text, u["voice"], u["emotion"])
         q("""UPDATE users SET day=?, used=?, total_chars=total_chars+?,
              total_requests=total_requests+1 WHERE id=?""", today, used + n, n, uid)
-        await m.answer_audio(BufferedInputFile(audio, "ovoz.mp3"))
+        await m.answer_audio(BufferedInputFile(audio, "UzVoice.mp3"),
+                             title="Ovoz", performer="UzVoice")
     except Exception:
         logging.exception("TTS xatosi")
         await m.answer("Ovoz yaratilmadi. Keyinroq urinib ko‘ring.")
