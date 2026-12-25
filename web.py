@@ -1,4 +1,4 @@
-import asyncio, html, io, time
+import asyncio, base64, html, io, time
 from datetime import date
 
 from aiohttp import web
@@ -7,64 +7,114 @@ from aiogram.utils.web_app import safe_parse_webapp_init_data
 
 PAGE = """<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Admin panel</title>
+<title>UzVoice Admin</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-body{font-family:system-ui;margin:0;padding:12px;background:#0b1f4d;color:#fff}
-h3{color:#8ec5ff}
-.c{background:#163374;border:1px solid #2b56b5;border-radius:12px;padding:12px;margin:8px 0}
-button{padding:9px 14px;margin:6px 6px 0 0;border:0;border-radius:8px;background:#2f7df6;color:#fff}
-input,textarea,select{width:100%;box-sizing:border-box;padding:11px;margin:4px 0;border:0;border-radius:8px}img{max-width:100%}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui;margin:0;padding:0 14px 96px;color:#eaf2ff;min-height:100vh;background:radial-gradient(circle at 80% 0,#1b4fc4 0,#0a1536 45%,#070d22 100%) fixed}
+header{position:sticky;top:0;z-index:2;display:flex;gap:12px;align-items:center;margin:0 -14px 14px;padding:14px;background:#0a1536cc;backdrop-filter:blur(14px);border-bottom:1px solid #ffffff14}
+#ava{width:48px;height:48px;border-radius:50%;object-fit:cover;background:#2f7df6;animation:ring 2.4s infinite}
+header b{font-size:19px;display:block}header small{color:#8fb4ff}
+header i{width:8px;height:8px;border-radius:50%;background:#3ee089;display:inline-block;margin-right:5px}
+#reload{margin-left:auto}
+section{display:none}section.on{display:block;animation:up .35s ease}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.c{background:linear-gradient(145deg,#ffffff14,#ffffff07);border:1px solid #ffffff1a;border-radius:18px;padding:14px;margin-bottom:10px;animation:up .4s ease both}
+.grid .c{margin:0}.grid b{font-size:28px;display:block;margin-top:6px}.grid span{color:#9db8ea;font-size:13px}
+h3{margin:4px 0 10px;font-size:16px}
+input,textarea,select{width:100%;padding:13px;margin:5px 0;border:1px solid #ffffff1f;border-radius:12px;background:#06102c;color:#fff;font:inherit;outline:0;transition:.2s}
+input:focus,textarea:focus,select:focus{border-color:#4c96ff;box-shadow:0 0 0 3px #4c96ff33}
+label{font-size:13px;color:#9db8ea}
+button{padding:11px 16px;margin:6px 6px 0 0;border:0;border-radius:12px;color:#fff;font:inherit;font-weight:600;background:linear-gradient(135deg,#2f7df6,#19b8d8);transition:transform .15s}
+button:active{transform:scale(.94)}
+nav{position:fixed;left:10px;right:10px;bottom:10px;display:flex;padding:6px;border-radius:20px;background:#101d45ee;border:1px solid #ffffff1a;z-index:2}
+nav button{flex:1;margin:0;padding:8px 0;background:none;font-size:11px;color:#8ea6d6}
+nav button span{display:block;font-size:20px}
+nav button.on{background:linear-gradient(135deg,#2f7df6,#19b8d8);color:#fff}
+img.chek{width:100%;border-radius:12px;margin-top:8px}
+#err:empty{display:none}
+@keyframes up{from{opacity:0;transform:translateY(14px)}}
+@keyframes ring{0%{box-shadow:0 0 0 0 #4c96ffaa}70%{box-shadow:0 0 0 10px #4c96ff00}100%{box-shadow:0 0 0 0 #4c96ff00}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
-<h3>Statistika</h3><div id="stats" class="c">Yuklanmoqda...</div>
-<h3>Xabar va bonus</h3><div class="c">
+<header><img id="ava" alt=""><div><b id="name">UzVoice</b><small><i></i><span id="nick">Admin panel</span></small></div><button id="reload">⟳</button></header>
+<div id="err" class="c"></div>
+<section id="home" class="on"><div class="grid">
+<div class="c"><span>👥 Foydalanuvchilar</span><b id="s_n">0</b></div>
+<div class="c"><span>🔥 Bugun faol</span><b id="s_today">0</b></div>
+<div class="c"><span>⭐ Pro</span><b id="s_pro">0</b></div>
+<div class="c"><span>💳 To‘lovlar</span><b id="s_paid">0</b></div>
+<div class="c"><span>🎧 So‘rovlar</span><b id="s_reqs">0</b></div>
+<div class="c"><span>🔤 Belgilar</span><b id="s_chars">0</b></div></div></section>
+<section id="checks"><div id="pay"></div></section>
+<section id="people"><input id="find" placeholder="🔍 ID yoki username"><div id="users"></div></section>
+<section id="msg"><div class="c"><h3>📨 Xabar va bonus</h3>
 <select id="to"><option value="all">Hammaga</option><option value="pro">Faqat Pro</option><option value="id">Bitta ID</option></select>
 <input id="uid" type="number" placeholder="ID (bitta odam uchun)">
-<textarea id="text" rows="4" placeholder="Xabar matni"></textarea>
-<button id="send">Xabar yuborish</button>
-<input id="days" type="number" placeholder="Bonus: necha kun Pro">
-<button id="bonus">Bonus berish</button></div>
-<h3>Aksiya</h3><div class="c">
-<input id="promo_price" placeholder="Aksiya narxi, masalan 20 000 so‘m">
-<input id="promo_days" type="number" placeholder="Necha kun (0 = to‘xtatish)">
-<button id="promo">Aksiyani saqlash va e’lon qilish</button></div>
-<h3>Sozlamalar</h3><div class="c">
-Karta<input id="card">Pro narxi<input id="price">
-Bepul: kunlik limit<input id="free_day" type="number">Bepul: bitta matn<input id="free_one" type="number">
-Pro: kunlik limit<input id="pro_day" type="number">Pro: bitta matn<input id="pro_one" type="number">
-<button id="save">Saqlash</button></div>
-<h3>Kutilayotgan cheklar</h3><div id="pay"></div>
-<h3>Foydalanuvchilar</h3><input id="find" placeholder="ID yoki username"><div id="users"></div>
+<textarea id="text" rows="4" placeholder="Xabar matni"></textarea><button id="send">Xabar yuborish</button>
+<input id="days" type="number" placeholder="Bonus: necha kun Pro"><button id="bonus">🎁 Bonus berish</button></div>
+<div class="c"><h3>🔥 Aksiya</h3><input id="promo_price" placeholder="Aksiya narxi">
+<input id="promo_days" type="number" placeholder="Necha kun (0 = to‘xtatish)"><button id="promo">E’lon qilish</button></div></section>
+<section id="setup"><div class="c"><h3>⚙️ Sozlamalar</h3>
+<label>Karta<input id="card"></label><label>Pro narxi<input id="price"></label>
+<label>Bepul: kunlik limit<input id="free_day" type="number"></label><label>Bepul: bitta matn<input id="free_one" type="number"></label>
+<label>Pro: kunlik limit<input id="pro_day" type="number"></label><label>Pro: bitta matn<input id="pro_one" type="number"></label>
+<button id="save">Saqlash</button></div></section>
+<nav>
+<button data-tab="home" class="on"><span>📊</span>Asosiy</button>
+<button data-tab="checks"><span>🧾</span>Cheklar</button>
+<button data-tab="people"><span>👥</span>Userlar</button>
+<button data-tab="msg"><span>📨</span>Xabar</button>
+<button data-tab="setup"><span>⚙️</span>Sozlama</button></nav>
 <script>
 const tg = window.Telegram.WebApp; tg.ready(); tg.expand();
 const $ = id => document.getElementById(id);
+const buzz = () => tg.HapticFeedback && tg.HapticFeedback.impactOccurred("light");
 async function api(path, body) {
   const r = await fetch(path, {method: body ? "POST" : "GET",
     headers: {"X-Init-Data": tg.initData}, body: body && JSON.stringify(body)});
   if (!r.ok) throw new Error(r.status);
   return r;
 }
-function el(parent, tag, text) {
+function el(parent, tag, text, cls) {
   const e = document.createElement(tag); e.textContent = text || "";
+  if (cls) e.className = cls;
   parent.appendChild(e); return e;
 }
 function action(parent, label, body) {
   el(parent, "button", label).onclick = () => tg.showConfirm(label + "?", async ok => {
     if (!ok) return;
-    try { await api("/api/action", body); } catch (e) { tg.showAlert("Xato: " + e.message); }
+    try { await api("/api/action", body); buzz(); } catch (e) { tg.showAlert("Xato: " + e.message); }
     load();
   });
+}
+function count(node, to) {
+  const from = Number(node.dataset.v || 0), start = performance.now();
+  node.dataset.v = to;
+  const step = now => {
+    const k = Math.min((now - start) / 700, 1);
+    node.textContent = Math.round(from + (to - from) * k).toLocaleString("ru");
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function fail(e) {
+  const why = {401: "Telegram tekshiruvi o‘tmadi (BOT_TOKEN)", 403: "ADMIN_ID mos emas yoki sahifa eskirgan"};
+  $("err").textContent = tg.initData ? (why[e.message] || "Server xatosi: " + e.message)
+    : "Panelni botda /admin → Web panel tugmasi orqali oching";
 }
 async function load() {
   try {
     const d = await (await api("/api/data?q=" + encodeURIComponent($("find").value))).json();
-    $("stats").textContent = `Jami: ${d.stats.n} | Bugun: ${d.stats.today} | Pro: ${d.stats.pro} | So‘rovlar: ${d.stats.reqs} | Belgilar: ${d.stats.chars} | To‘lovlar: ${d.stats.paid}`;
-    $("pay").textContent = d.payments.length ? "" : "Chek yo‘q";
+    $("err").textContent = "";
+    for (const k of ["n","today","pro","paid","reqs","chars"]) count($("s_" + k), d.stats[k]);
+    $("pay").textContent = "";
+    if (!d.payments.length) el($("pay"), "div", "✅ Kutilayotgan chek yo‘q", "c");
     for (const p of d.payments) {
-      const c = el($("pay"), "div"); c.className = "c";
+      const c = el($("pay"), "div", "", "c");
       el(c, "div", `Chek #${p.id}, user ${p.user_id}`);
       if (p.kind === "photo") {
-        const img = el(c, "img");
+        const img = el(c, "img", "", "chek");
         api("/api/receipt/" + p.id).then(r => r.blob()).then(b => img.src = URL.createObjectURL(b));
       } else action(c, "Faylni chatga yuborish", {type: "send", id: p.id});
       action(c, "Tasdiqlash", {type: "approve", id: p.id});
@@ -72,28 +122,31 @@ async function load() {
     }
     $("users").textContent = "";
     for (const u of d.users) {
-      const c = el($("users"), "div"); c.className = "c";
-      el(c, "div", `${u.id} ${u.username ? "@" + u.username : ""} | ${u.pro ? "Pro" : "Bepul"}${u.banned ? " | BAN" : ""} | ${u.total_requests} so‘rov`);
+      const c = el($("users"), "div", "", "c");
+      el(c, "div", `${u.pro ? "⭐" : "👤"} ${u.username ? "@" + u.username : u.id}${u.banned ? " 🚫" : ""}`);
+      el(c, "label", `ID ${u.id} · ${u.total_requests} so‘rov`);
+      el(c, "br");
       action(c, u.pro ? "Pro o‘chirish" : "30 kun Pro", {type: u.pro ? "revoke" : "grant", id: u.id});
       action(c, u.banned ? "Bandan chiqarish" : "Ban", {type: u.banned ? "unban" : "ban", id: u.id});
     }
-  } catch (e) {
-    const why = {401: "Telegram tekshiruvi o‘tmadi (BOT_TOKEN)", 403: "ADMIN_ID mos emas yoki sahifa eskirgan"};
-    $("stats").textContent = tg.initData ? (why[e.message] || "Server xatosi: " + e.message)
-      : "Panelni botda /admin → Web panel tugmasi orqali oching";
-  }
+  } catch (e) { fail(e); }
 }
 const KEYS = ["card","price","free_day","free_one","pro_day","pro_one"];
 async function settings() {
   const d = await (await api("/api/settings")).json();
   for (const k of KEYS) $(k).value = d[k];
 }
+async function me() {
+  const d = await (await api("/api/me")).json();
+  $("name").textContent = d.name; $("nick").textContent = "@" + d.username;
+  if (d.photo) $("ava").src = d.photo;
+}
 function post(button, path, make) {
   $(button).onclick = () => tg.showConfirm("Tasdiqlaysizmi?", async ok => {
     if (!ok) return;
     try {
       const d = await (await api(path, make())).json();
-      tg.showAlert(d.msg); load();
+      buzz(); tg.showAlert(d.msg); load();
     } catch (e) { tg.showAlert("Xato " + e.message + ": maydonlarni tekshiring"); }
   });
 }
@@ -102,8 +155,14 @@ post("send", "/api/broadcast", () => ({to: target(), text: $("text").value}));
 post("bonus", "/api/bonus", () => ({to: target(), days: $("days").value}));
 post("promo", "/api/promo", () => ({price: $("promo_price").value, days: $("promo_days").value}));
 post("save", "/api/settings", () => Object.fromEntries(KEYS.map(k => [k, $(k).value])));
-$("find").onchange = load; load(); settings().catch(() => {});
-</script>"""
+for (const b of document.querySelectorAll("nav button")) b.onclick = () => {
+  for (const x of document.querySelectorAll("nav button, section")) x.classList.remove("on");
+  b.classList.add("on"); $(b.dataset.tab).classList.add("on"); buzz(); scrollTo(0, 0);
+};
+$("find").onchange = load; $("reload").onclick = () => { buzz(); load(); };
+load(); settings().catch(fail); me().catch(() => {});
+</script>
+"""
 
 
 async def start_web(bot, q, token, admin_id, port):
@@ -215,6 +274,18 @@ async def start_web(bot, q, token, admin_id, port):
                        f"🔥 Aksiya! UzVoice Pro {days} kun davomida {price}. ⭐ Pro olish tugmasini bosing."))
         return reply("Aksiya boshlandi" if days else "Aksiya to‘xtatildi")
 
+    async def me(request):
+        info, photo = await bot.get_me(), ""
+        try:
+            p = await bot.get_user_profile_photos(info.id, limit=1)
+            if p.total_count:
+                buf = io.BytesIO()
+                await bot.download(p.photos[0][0].file_id, destination=buf)
+                photo = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+        except Exception:
+            pass  # rasm bo'lmasa ham panel ishlayveradi
+        return web.json_response({"name": info.first_name, "username": info.username, "photo": photo})
+
     apply()
     background(watch())
 
@@ -301,7 +372,7 @@ async def start_web(bot, q, token, admin_id, port):
     app = web.Application(middlewares=[auth])
     app.add_routes([web.get("/", page), web.get("/api/data", data),
                     web.get(r"/api/receipt/{id:\d+}", receipt),
-                    web.post("/api/action", action),
+                    web.post("/api/action", action), web.get("/api/me", me),
                     web.get("/api/settings", get_settings),
                     web.post("/api/settings", set_settings),
                     web.post("/api/broadcast", send_text),
