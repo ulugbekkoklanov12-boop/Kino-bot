@@ -1,4 +1,4 @@
-import asyncio, base64, html, io, time
+import asyncio, base64, html, io, re, time
 from datetime import date
 
 from aiohttp import web
@@ -33,6 +33,10 @@ nav button span{display:block;font-size:20px}
 nav button.on{background:linear-gradient(135deg,#2f7df6,#19b8d8);color:#fff}
 img.chek{width:100%;border-radius:12px;margin-top:8px}
 #err:empty{display:none}
+.bars{display:flex;gap:6px;align-items:flex-end;height:130px}
+.bars div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;font-size:10px;color:#9db8ea}
+.bars i{display:block;border-radius:6px 6px 2px 2px;background:linear-gradient(#19b8d8,#2f7df6);min-height:3px;animation:grow .6s ease both;transform-origin:bottom}
+@keyframes grow{from{transform:scaleY(0)}}
 @keyframes up{from{opacity:0;transform:translateY(14px)}}
 @keyframes ring{0%{box-shadow:0 0 0 0 #4c96ffaa}70%{box-shadow:0 0 0 10px #4c96ff00}100%{box-shadow:0 0 0 0 #4c96ff00}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -45,7 +49,15 @@ img.chek{width:100%;border-radius:12px;margin-top:8px}
 <div class="c"><span>⭐ Pro</span><b id="s_pro">0</b></div>
 <div class="c"><span>💳 To‘lovlar</span><b id="s_paid">0</b></div>
 <div class="c"><span>🎧 So‘rovlar</span><b id="s_reqs">0</b></div>
-<div class="c"><span>🔤 Belgilar</span><b id="s_chars">0</b></div></div></section>
+<div class="c"><span>🔤 Belgilar</span><b id="s_chars">0</b></div></div>
+<div class="c" style="margin-top:10px"><h3>🎧 So‘rovlar (7 kun)</h3><div id="g_reqs" class="bars"></div></div>
+<div class="c"><h3>💰 Kirim (7 kun)</h3><div id="g_income" class="bars"></div></div></section>
+<section id="money"><div class="grid">
+<div class="c"><span>Kirim</span><b id="m_in">0</b></div><div class="c"><span>Chiqim</span><b id="m_out">0</b></div></div>
+<div class="c" style="margin-top:10px"><span>Sof foyda, so‘m</span><h3 id="m_net">0</h3>
+<select id="f_type"><option value="out">Chiqim</option><option value="in">Kirim</option></select>
+<input id="f_amount" type="number" placeholder="Summa (so‘m)"><input id="f_note" placeholder="Izoh: Railway, reklama...">
+<button id="f_add">Qo‘shish</button></div><div id="f_rows"></div></section>
 <section id="checks"><div id="pay"></div></section>
 <section id="people"><input id="find" placeholder="🔍 ID yoki username"><div id="users"></div></section>
 <section id="msg"><div class="c"><h3>📨 Xabar va bonus</h3>
@@ -56,7 +68,7 @@ img.chek{width:100%;border-radius:12px;margin-top:8px}
 <div class="c"><h3>🔥 Aksiya</h3><input id="promo_price" placeholder="Aksiya narxi">
 <input id="promo_days" type="number" placeholder="Necha kun (0 = to‘xtatish)"><button id="promo">E’lon qilish</button></div></section>
 <section id="setup"><div class="c"><h3>⚙️ Sozlamalar</h3>
-<label>Karta<input id="card"></label><label>Pro narxi<input id="price"></label>
+<label>Karta raqami<input id="card"></label><label>Karta egasi<input id="holder" placeholder="Ism Familiya"></label><label>Pro narxi<input id="price"></label>
 <label>Bepul: kunlik limit<input id="free_day" type="number"></label><label>Bepul: bitta matn<input id="free_one" type="number"></label>
 <label>Pro: kunlik limit<input id="pro_day" type="number"></label><label>Pro: bitta matn<input id="pro_one" type="number"></label>
 <button id="save">Saqlash</button></div></section>
@@ -64,6 +76,7 @@ img.chek{width:100%;border-radius:12px;margin-top:8px}
 <button data-tab="home" class="on"><span>📊</span>Asosiy</button>
 <button data-tab="checks"><span>🧾</span>Cheklar</button>
 <button data-tab="people"><span>👥</span>Userlar</button>
+<button data-tab="money"><span>💰</span>Kassa</button>
 <button data-tab="msg"><span>📨</span>Xabar</button>
 <button data-tab="setup"><span>⚙️</span>Sozlama</button></nav>
 <script>
@@ -131,7 +144,31 @@ async function load() {
     }
   } catch (e) { fail(e); }
 }
-const KEYS = ["card","price","free_day","free_one","pro_day","pro_one"];
+function bars(id, rows, key) {
+  const max = Math.max(1, ...rows.map(r => r[key]));
+  $(id).textContent = "";
+  for (const r of rows) {
+    const c = el($(id), "div");
+    el(c, "span", r[key] >= 1000 ? Math.round(r[key] / 1000) + "k" : String(r[key]));
+    el(c, "i").style.height = (r[key] / max * 75) + "%";
+    el(c, "span", r.day);
+  }
+}
+async function money() {
+  const d = await (await api("/api/finance")).json();
+  bars("g_reqs", d.chart, "reqs"); bars("g_income", d.chart, "income");
+  count($("m_in"), d.total.income); count($("m_out"), d.total.expense);
+  $("m_net").textContent = (d.total.income - d.total.expense).toLocaleString("ru");
+  $("f_rows").textContent = "";
+  for (const r of d.rows) {
+    const c = el($("f_rows"), "div", "", "c");
+    el(c, "div", `${r.amount > 0 ? "🟢 +" : "🔴 "}${r.amount.toLocaleString("ru")} · ${r.note || ""}`);
+    el(c, "button", "O‘chirish").onclick = () => tg.showConfirm("O‘chirilsinmi?", async ok => {
+      if (ok) { await api("/api/finance", {delete: r.id}); money(); }
+    });
+  }
+}
+const KEYS = ["holder","card","price","free_day","free_one","pro_day","pro_one"];
 async function settings() {
   const d = await (await api("/api/settings")).json();
   for (const k of KEYS) $(k).value = d[k];
@@ -146,11 +183,12 @@ function post(button, path, make) {
     if (!ok) return;
     try {
       const d = await (await api(path, make())).json();
-      buzz(); tg.showAlert(d.msg); load();
+      buzz(); tg.showAlert(d.msg); load(); money();
     } catch (e) { tg.showAlert("Xato " + e.message + ": maydonlarni tekshiring"); }
   });
 }
 const target = () => $("to").value === "id" ? $("uid").value : $("to").value;
+post("f_add", "/api/finance", () => ({type: $("f_type").value, amount: $("f_amount").value, note: $("f_note").value}));
 post("send", "/api/broadcast", () => ({to: target(), text: $("text").value}));
 post("bonus", "/api/bonus", () => ({to: target(), days: $("days").value}));
 post("promo", "/api/promo", () => ({price: $("promo_price").value, days: $("promo_days").value}));
@@ -159,8 +197,8 @@ for (const b of document.querySelectorAll("nav button")) b.onclick = () => {
   for (const x of document.querySelectorAll("nav button, section")) x.classList.remove("on");
   b.classList.add("on"); $(b.dataset.tab).classList.add("on"); buzz(); scrollTo(0, 0);
 };
-$("find").onchange = load; $("reload").onclick = () => { buzz(); load(); };
-load(); settings().catch(fail); me().catch(() => {});
+$("find").onchange = load; $("reload").onclick = () => { buzz(); load(); money(); };
+money().catch(fail); load(); settings().catch(fail); me().catch(() => {});
 </script>
 """
 
@@ -168,7 +206,20 @@ load(); settings().catch(fail); me().catch(() => {});
 async def start_web(bot, q, token, admin_id, port):
     cfg = q.__globals__  # bot.py dagi CARD, PRICE, FREE, PRO
     q("CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)")
-    defaults = {"card": cfg["CARD"], "price": cfg["PRICE"],
+    for sql in (
+        "CREATE TABLE IF NOT EXISTS finance(id INTEGER PRIMARY KEY, ts INTEGER, amount INTEGER, note TEXT)",
+        "CREATE TABLE IF NOT EXISTS daily(day TEXT PRIMARY KEY, reqs INTEGER DEFAULT 0)",
+        """CREATE TRIGGER IF NOT EXISTS count_daily AFTER UPDATE OF total_requests ON users
+           WHEN NEW.total_requests > OLD.total_requests BEGIN
+           INSERT OR IGNORE INTO daily(day) VALUES(date('now'));
+           UPDATE daily SET reqs=reqs+1 WHERE day=date('now'); END""",
+        """CREATE TRIGGER IF NOT EXISTS pay_income AFTER UPDATE OF status ON payments
+           WHEN NEW.status='approved' AND OLD.status='pending' BEGIN
+           INSERT INTO finance(ts, amount, note) VALUES(NEW.decided,
+           COALESCE((SELECT CAST(v AS INTEGER) FROM settings WHERE k='price_now'),0),
+           'Pro to‘lov #' || NEW.id); END"""):
+        q(sql)
+    defaults = {"holder": "", "card": cfg["CARD"], "price": cfg["PRICE"],
                 "free_day": cfg["FREE"][0], "free_one": cfg["FREE"][1],
                 "pro_day": cfg["PRO"][0], "pro_one": cfg["PRO"][1]}
 
@@ -181,9 +232,11 @@ async def start_web(bot, q, token, admin_id, port):
     def apply():
         c = current()
         price, until = c["price"], float(c.get("promo_until", 0))
+        save("price_now", re.sub("[^0-9]", "", c["promo_price"] if until > time.time() else price) or 0)
+        card = c["card"] + (chr(10) + "👤 " + c["holder"] if c["holder"] else "")
         if until > time.time():
             price = f"{c['promo_price']} (aksiya, {date.fromtimestamp(until)} gacha)"
-        cfg["CARD"], cfg["PRICE"] = html.escape(c["card"], False), html.escape(price, False)
+        cfg["CARD"], cfg["PRICE"] = html.escape(card, False), html.escape(price, False)
         cfg["FREE"] = (int(c["free_day"]), int(c["free_one"]))
         cfg["PRO"] = (int(c["pro_day"]), int(c["pro_one"]))
 
@@ -237,7 +290,8 @@ async def start_web(bot, q, token, admin_id, port):
               and 0 < nums["pro_one"] <= min(nums["pro_day"], 4000))
         if not (ok and card and price and len(card) < 200 and len(price) < 50):
             raise web.HTTPBadRequest()
-        for k, v in {**nums, "card": card, "price": price}.items():
+        holder = b.get("holder", "").strip()[:60]
+        for k, v in {**nums, "card": card, "price": price, "holder": holder}.items():
             save(k, v)
         apply()
         return reply("Saqlandi")
@@ -285,6 +339,31 @@ async def start_web(bot, q, token, admin_id, port):
         except Exception:
             pass  # rasm bo'lmasa ham panel ishlayveradi
         return web.json_response({"name": info.first_name, "username": info.username, "photo": photo})
+
+    async def finance(request):
+        days = [date.fromordinal(date.today().toordinal() - i).isoformat() for i in range(6, -1, -1)]
+        chart = []
+        for d in days:
+            r = q("SELECT reqs FROM daily WHERE day=?", d).fetchone()
+            inc = q("""SELECT COALESCE(SUM(amount),0) FROM finance
+                       WHERE amount>0 AND date(ts,'unixepoch')=?""", d).fetchone()[0]
+            chart.append({"day": d[5:], "reqs": r[0] if r else 0, "income": inc})
+        total = dict(q("""SELECT COALESCE(SUM(MAX(amount,0)),0) income,
+                          COALESCE(-SUM(MIN(amount,0)),0) expense FROM finance""").fetchone())
+        rows = [dict(r) for r in q("SELECT * FROM finance ORDER BY id DESC LIMIT 20")]
+        return web.json_response({"chart": chart, "total": total, "rows": rows})
+
+    async def add_finance(request):
+        b = await request.json()
+        if b.get("delete"):
+            q("DELETE FROM finance WHERE id=?", int(b["delete"]))
+            return reply("O‘chirildi")
+        amount, note = int(b["amount"]), b["note"].strip()[:80]
+        if not 0 < amount <= 10 ** 9 or b["type"] not in ("in", "out"):
+            raise web.HTTPBadRequest()
+        q("INSERT INTO finance(ts, amount, note) VALUES(?,?,?)",
+          int(time.time()), amount if b["type"] == "in" else -amount, note)
+        return reply("Qo‘shildi")
 
     apply()
     background(watch())
@@ -372,7 +451,8 @@ async def start_web(bot, q, token, admin_id, port):
     app = web.Application(middlewares=[auth])
     app.add_routes([web.get("/", page), web.get("/api/data", data),
                     web.get(r"/api/receipt/{id:\d+}", receipt),
-                    web.post("/api/action", action), web.get("/api/me", me),
+                    web.post("/api/action", action), web.get("/api/me", me), web.get("/api/finance", finance),
+                    web.post("/api/finance", add_finance),
                     web.get("/api/settings", get_settings),
                     web.post("/api/settings", set_settings),
                     web.post("/api/broadcast", send_text),
