@@ -268,7 +268,7 @@ async def tts(m: Message):
         audio = await synthesize(m.text, u["voice"], u["emotion"])
         q("""UPDATE users SET day=?, used=?, total_chars=total_chars+?,
              total_requests=total_requests+1 WHERE id=?""", today, used + n, n, uid)
-        await m.answer_voice(BufferedInputFile(audio, "ovoz.mp3"))
+        await m.answer_audio(BufferedInputFile(audio, "ovoz.mp3"))
     except Exception:
         logging.exception("TTS xatosi")
         await m.answer("Ovoz yaratilmadi. Keyinroq urinib ko‘ring.")
