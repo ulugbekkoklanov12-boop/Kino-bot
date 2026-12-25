@@ -101,6 +101,12 @@ admin.message.filter(F.from_user.id == ADMIN_ID)
 admin.callback_query.filter(F.from_user.id == ADMIN_ID)
 user.message.filter(F.chat.type == "private")
 
+async def sticker(m, name):
+    try:
+        return await m.answer_sticker(FSInputFile(name))
+    except Exception:
+        logging.exception("Stiker yuborilmadi: %s", name)
+
 # ---------- Admin ----------
 @admin.message(Command("admin"))
 @admin.message(F.text == B_ADMIN)
@@ -227,8 +233,17 @@ async def me(m: Message):
     u = get_user(m.from_user)
     used = u["used"] if u["day"] == str(date.today()) else 0
     plan = (f"Pro ({date.fromtimestamp(u['pro_until'])} gacha)" if is_pro(u) else "Bepul")
-    await m.answer(f"Tarif: {plan}\nBugun: {used}/{(PRO if is_pro(u) else FREE)[0]} belgi\n"
-                   f"Jami so‘rovlar: {u['total_requests']}")
+    limit = (PRO if is_pro(u) else FREE)[0]
+    full = min(10, used * 10 // limit)
+    await m.answer(
+        f"👤 <b>Sizning hisobingiz</b>\n\n"
+        f"🆔 <code>{u['id']}</code>\n"
+        f"💎 Tarif: <b>{plan}</b>\n\n"
+        f"📊 Bugungi limit:\n{'🟦' * full}{'⬜' * (10 - full)}\n"
+        f"{used} / {limit} belgi (qoldi: {max(0, limit - used)})\n\n"
+        f"🎧 Yaratilgan ovozlar: <b>{u['total_requests']}</b>\n"
+        f"🔤 Jami belgilar: <b>{u['total_chars']}</b>",
+        parse_mode="HTML")
 
 # ---------- To‘lov ----------
 @user.message(Command("pro"))
@@ -257,7 +272,8 @@ async def receipt(m: Message, state: FSMContext, bot: Bot):
         return await m.answer("Bu chek avval yuborilgan.")
     await state.clear()
     await m.answer_sticker(FSInputFile("rahmat.webp"))
-    await m.answer("✅ Chek qabul qilindi. Admin tasdiqlashini kuting.")
+    await m.answer("✅ <b>Chek qabul qilindi!</b>\n\n⏳ Admin tekshirmoqda. "
+                   "Tasdiqlangach xabar beramiz.", parse_mode="HTML")
     try:
         await send_receipt(bot, cur.lastrowid)
     except Exception:
@@ -275,19 +291,30 @@ async def tts(m: Message):
     if uid in busy:
         return await m.answer("Oldingi so‘rov tugashini kuting.")
     if n > single or used + n > daily:
-        return await m.answer(f"Limit: bitta matn {single}, kuniga {daily} belgi. /pro")
+        await sticker(m, "limit.webp")
+        return await m.answer(f"🚫 <b>Limitdan oshdi</b>\n\n📄 Bitta matn: {single} belgi\n"
+                              f"📅 Kunlik: {daily} belgi (ishlatildi: {used})\n\n"
+                              "⭐ Ko‘proq uchun: /pro", parse_mode="HTML")
     busy.add(uid)
+    wait = None
     try:
+        wait = await sticker(m, "wait.webp")
         audio = await synthesize(m.text, u["voice"], u["emotion"])
         q("""UPDATE users SET day=?, used=?, total_chars=total_chars+?,
              total_requests=total_requests+1 WHERE id=?""", today, used + n, n, uid)
         await m.answer_audio(BufferedInputFile(audio, "UzVoice.mp3"),
-                             title="Ovoz", performer="UzVoice")
+                             title="Ovoz", performer="UzVoice",
+                             caption=f"✨ Tayyor! {n} belgi")
     except Exception:
         logging.exception("TTS xatosi")
         await m.answer("Ovoz yaratilmadi. Keyinroq urinib ko‘ring.")
     finally:
         busy.discard(uid)
+        if wait:
+            try:
+                await wait.delete()
+            except Exception:
+                pass
 
 async def main():
     logging.basicConfig(level=logging.INFO)
