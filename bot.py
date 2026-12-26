@@ -107,6 +107,10 @@ async def sticker(m, name):
     except Exception:
         logging.exception("Stiker yuborilmadi: %s", name)
 
+def bar(left, limit):
+    green = min(10, -(-max(0, left) * 10 // limit))
+    return "🟩" * green + "⬜" * (10 - green)
+
 # ---------- Admin ----------
 @admin.message(Command("admin"))
 @admin.message(F.text == B_ADMIN)
@@ -234,13 +238,13 @@ async def me(m: Message):
     used = u["used"] if u["day"] == str(date.today()) else 0
     plan = (f"Pro ({date.fromtimestamp(u['pro_until'])} gacha)" if is_pro(u) else "Bepul")
     limit = (PRO if is_pro(u) else FREE)[0]
-    full = min(10, used * 10 // limit)
+    left = max(0, limit - used)
     await m.answer(
         f"👤 <b>Sizning hisobingiz</b>\n\n"
         f"🆔 <code>{u['id']}</code>\n"
         f"💎 Tarif: <b>{plan}</b>\n\n"
-        f"📊 Bugungi limit:\n{'🟦' * full}{'⬜' * (10 - full)}\n"
-        f"{used} / {limit} belgi (qoldi: {max(0, limit - used)})\n\n"
+        f"🔋 Bugungi qoldiq:\n{bar(left, limit)}\n"
+        f"{left} / {limit} belgi qoldi\n\n"
         f"🎧 Yaratilgan ovozlar: <b>{u['total_requests']}</b>\n"
         f"🔤 Jami belgilar: <b>{u['total_chars']}</b>",
         parse_mode="HTML")
@@ -279,6 +283,14 @@ async def receipt(m: Message, state: FSMContext, bot: Bot):
     except Exception:
         logging.exception("Chek adminga yuborilmadi; /admin orqali ko‘rinadi")
 
+def pro_button():
+    return keyboard([("⭐ Pro olish", "buy")], 1)
+
+@user.callback_query(F.data == "buy")
+async def buy_button(c: CallbackQuery, state: FSMContext):
+    await c.answer()
+    await buy(c.message, state)
+
 # ---------- Matndan ovoz ----------
 busy = set()
 
@@ -294,7 +306,9 @@ async def tts(m: Message):
         await sticker(m, "limit.webp")
         return await m.answer(f"🚫 <b>Limitdan oshdi</b>\n\n📄 Bitta matn: {single} belgi\n"
                               f"📅 Kunlik: {daily} belgi (ishlatildi: {used})\n\n"
-                              "⭐ Ko‘proq uchun: /pro", parse_mode="HTML")
+                              + ("Limit ertaga yangilanadi." if is_pro(u) else
+                                 f"⭐ Pro bilan kuniga {PRO[0]} belgi!"),
+                              parse_mode="HTML", reply_markup=None if is_pro(u) else pro_button())
     busy.add(uid)
     wait = None
     try:
@@ -304,7 +318,12 @@ async def tts(m: Message):
              total_requests=total_requests+1 WHERE id=?""", today, used + n, n, uid)
         await m.answer_audio(BufferedInputFile(audio, "UzVoice.mp3"),
                              title="Ovoz", performer="UzVoice",
-                             caption=f"✨ Tayyor! {n} belgi")
+                             caption=f"✨ Tayyor! −{n} belgi\n{bar(daily - used - n, daily)}\n"
+                                     f"Qoldi: {daily - used - n} / {daily}")
+        if used + n >= daily and not is_pro(u):
+            await m.answer(f"🔋 Bugungi bepul limit tugadi.\n\n⭐ Pro oling: kuniga {PRO[0]} belgi, "
+                           f"bitta matn {PRO[1]} belgigacha.\n💰 {PRICE}",
+                           reply_markup=pro_button())
     except Exception:
         logging.exception("TTS xatosi")
         await m.answer("Ovoz yaratilmadi. Keyinroq urinib ko‘ring.")
